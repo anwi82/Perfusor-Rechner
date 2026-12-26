@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="de"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Perfusor-Rechner</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon.png">
+<meta name="apple-mobile-web-app-title" content="Perfusor">
+<meta name="theme-color" content="#000000">
+<meta name="claude:search" content="Perfusor-Rechner (Spritzenpumpe, Infusionsrate). Aus Wirkstoffmenge, Volumen, Gewicht und Dosis wird die Laufrate in ml/h berechnet, oder umgekehrt die Dosis aus der Rate. Dunkle, kompakte Handyansicht.">
+<style>
+:root{color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:#000;color:#f2f2f7;font:16px/1.35 -apple-system,system-ui,Roboto,sans-serif;-webkit-text-size-adjust:100%}
+main{max-width:440px;margin:auto;padding:calc(8px + env(safe-area-inset-top)) 10px calc(12px + env(safe-area-inset-bottom))}
+h1{font-size:17px;text-align:center;margin:2px 0 8px}
+.z{display:flex;gap:6px;align-items:center;margin-top:6px}
+input,select,button{font:inherit;color:inherit;background:#1c1c1e;border:1px solid #3a3a3c;border-radius:9px;height:44px;padding:0 8px;touch-action:manipulation}
+input{flex:1;min-width:0;width:100%;text-align:right;font-size:19px}
+input.f{border-color:#ff453a;background:#2c1010}
+.l{width:66px;flex:none;color:#98989f;font-size:14px}
+.u{width:34px;flex:none;color:#98989f}
+select{flex:none}
+#mengeE{width:66px}
+.d select{flex:1;min-width:0}
+.seg{display:grid;grid-template-columns:1fr 1fr;gap:4px;margin-top:8px}
+.seg button[aria-pressed=true]{background:#7fb4c8;color:#000;font-weight:600;border-color:#7fb4c8}
+#aus{margin-top:8px;border:1px solid #3a3a3c;border-radius:12px;padding:8px;text-align:center}
+#titel{font-size:13px;color:#98989f}
+#wert{font-size:30px;font-weight:700;font-variant-numeric:tabular-nums}
+#info{color:#c7c7cc;font-size:13px}
+#weg{font:11px/1.45 ui-monospace,monospace;color:#98989f;white-space:pre-wrap;margin:6px 0 0}
+#weg:empty{display:none}
+.warn{color:#ffd60a;margin-top:4px}
+#neu{width:100%;margin-top:8px}
+footer{color:#98989f;font-size:11px;margin-top:8px;text-align:center}
+[hidden]{display:none!important}
+</style></head><body><main>
+<h1>Perfusor-Rechner</h1>
+<p id="nojs" style="background:#ff453a;color:#000;border-radius:10px;padding:12px;font-weight:700">Rechner ist hier NICHT aktiv (nur Dateivorschau). Bitte in einem Browser öffnen, z. B. Edge, Chrome oder Safari am Stationsrechner.</p>
+
+<select id="bsp" hidden aria-label="Beispiel aus dem Stationsblatt" style="width:100%"></select>
+<div id="bspInfo" class="warn" style="font-size:13px" hidden></div>
+<div class="z">
+ <input id="menge" inputmode="decimal" autocomplete="off" aria-label="Wirkstoffmenge" placeholder="Menge">
+ <select id="mengeE" aria-label="Einheit Wirkstoff"><option>g</option><option selected>mg</option><option>µg</option><option>ng</option><option>IE</option></select>
+ <span>in</span>
+ <input id="ml" inputmode="decimal" autocomplete="off" aria-label="Volumen in ml" placeholder="Volumen">
+ <span>ml</span>
+</div>
+
+<div class="seg" role="group">
+ <button id="mR" aria-pressed="true">Rate aus Dosis</button>
+ <button id="mD" aria-pressed="false">Dosis aus Rate</button>
+</div>
+
+<div class="z"><span class="l">Gewicht</span><input id="kg" inputmode="decimal" autocomplete="off" aria-label="Gewicht in kg"><span class="u">kg</span></div>
+<div id="bR" class="z"><span class="l">Dosis</span><input id="dosis" inputmode="decimal" autocomplete="off" aria-label="Dosis"><span class="u"></span></div>
+<div id="bD" class="z" hidden><span class="l">Laufrate</span><input id="rate" inputmode="decimal" autocomplete="off" aria-label="Laufrate in ml pro Stunde"><span class="u">ml/h</span></div>
+<div class="z d">
+ <select id="dosisE" aria-label="Dosiseinheit"></select>
+ <select id="proKg" aria-label="Gewichtsbezug"><option value="1" selected>pro kg</option><option value="0">ohne kg</option></select>
+ <select id="zeit" aria-label="Zeitbasis"><option value="">Zeit?</option><option value="min">pro min</option><option value="h">pro h</option><option value="12h">pro 12 h</option><option value="24h">pro 24 h</option></select>
+</div>
+
+<section id="aus" aria-live="polite">
+ <div id="titel"></div><div id="wert">…</div><div id="info"></div><pre id="weg"></pre>
+</section>
+<button id="neu">Neuer Patient – alles löschen</button>
+<p id="off" role="status" style="text-align:center;font-size:13px;color:#98989f;margin:8px 0 0">Offline-Nutzung noch nicht bereit.</p>
+<footer>Nutzung auf eigene Verantwortung.<br>Alle Angaben ohne Gewähr.<br>Vor dem Start 4-Augen-Kontrolle.<br><br>Version 8 · freie Eingabe<br>Stand 26.12.2026<br><br>Dr. med. André Wilken<br>St. Louise Kinderklinik</footer>
+</main>
+<script>
+/*KERN-ANFANG*/
+const MASSE={g:1e6,mg:1e3,'µg':1,ng:1e-3}, EINH={IE:1,mIE:1e-3};
+const MIN={min:1,h:60,'12h':720,'24h':1440};
+const BEISPIELE=[];
+function grenze(b,d){
+  const z=x=>String(x).replace('.',',');
+  if(b.max&&d>b.max*(1+1e-9)) return 'ÜBER DEM MAXIMUM von '+z(b.max)+' '+b.dosisE+'/kg/'+b.zeit+'!';
+  if(b.bis&&d>b.bis*(1+1e-9)) return 'Über dem Steigerungsbereich (bis '+z(b.bis)+' '+b.dosisE+'/kg/'+b.zeit+').';
+  return '';
+}
+function parseZahl(s){
+  s=String(s).trim();
+  if(!/^\d+([.,]\d+)?$/.test(s)) return NaN;
+  if(/^[1-9]\d{0,2}\.\d{3}$/.test(s)) return NaN;   // "1.000" ist mehrdeutig
+  return Number(s.replace(',','.'));
+}
+const pos=x=>Number.isFinite(x)&&x>0;
+// Rate (ml/h) = Dosisstrom(1 ml/h) -> gemeinsamer Faktor für beide Richtungen
+function proMl(p){
+  const fam=p.mengeE in MASSE?MASSE:EINH;
+  if(!(p.mengeE in fam)||!(p.dosisE in fam)||!(p.zeit in MIN)) return null;
+  if(!pos(p.menge)||!pos(p.ml)||(p.proKg&&!pos(p.kg))) return null;
+  const konz=p.menge*fam[p.mengeE]/p.ml;
+  // Dosis (in gewählter Einheit) bei 1 ml/h
+  return konz/60*MIN[p.zeit]/(p.proKg?p.kg:1)/fam[p.dosisE];
+}
+function rate(p){const f=proMl(p);return f&&pos(p.dosis)?p.dosis/f:null}
+function dosis(p){const f=proMl(p);return f&&pos(p.rate)?p.rate*f:null}
+/*KERN-ENDE*/
+
+const $=id=>document.getElementById(id);
+let modus='R';
+const fmt=(x,n=4)=>x.toLocaleString('de-DE',{maximumSignificantDigits:n,useGrouping:x>=10000});
+function einheiten(){
+  const liste=$('mengeE').value==='IE'?['IE','mIE']:['g','mg','µg','ng'];
+  const alt=$('dosisE').value;
+  $('dosisE').replaceChildren(...liste.map(e=>new Option(e)));
+  $('dosisE').value=liste.includes(alt)?alt:(liste[0]==='IE'?'IE':'µg');
+}
+function rechne(){
+  const p={mengeE:$('mengeE').value,dosisE:$('dosisE').value,zeit:$('zeit').value,proKg:$('proKg').value==='1'};
+  let fehler=false;
+  for(const id of ['menge','ml','kg','dosis','rate']){
+    const s=$(id).value.trim(); p[id]=parseZahl(s);
+    const f=s!==''&&!pos(p[id]); $(id).classList.toggle('f',f);
+    if(f&&!(id===(modus==='R'?'rate':'dosis'))) fehler=true;
+  }
+  $('titel').textContent=modus==='R'?'Laufrate':'Infundierte Dosis';
+  $('wert').textContent='…'; $('weg').textContent=''; $('info').innerHTML='';
+  if(fehler){$('info').innerHTML='<div class="warn">Rot markierte Eingabe prüfen. Ohne Tausenderpunkt schreiben (1000, nicht 1.000).</div>';return}
+  const r=modus==='R'?rate(p):dosis(p);
+  if(r===null){
+    const fehlt=[[!pos(p.menge),'Wirkstoffmenge'],[!pos(p.ml),'Volumen'],[p.proKg&&!pos(p.kg),'Gewicht'],
+      [modus==='R'?!pos(p.dosis):!pos(p.rate),modus==='R'?'Dosis':'Rate'],[!p.zeit,'Zeitbasis']]
+      .filter(x=>x[0]).map(x=>x[1]);
+    $('info').textContent='Es fehlt: '+fehlt.join(', ');return;
+  }
+  const einheit=p.dosisE+(p.proKg?'/kg':'')+'/'+p.zeit.replace('h',' h').trim();
+  const ml_h=modus==='R'?r:p.rate, d=modus==='R'?p.dosis:r;
+  $('wert').textContent=modus==='R'?fmt(r,3)+' ml/h':fmt(r,3)+' '+einheit;
+  const warn=[];
+  if(ml_h<0.1) warn.push('Rate unter 0,1 ml/h – Verdünnung prüfen.');
+  if(ml_h>p.ml) warn.push('Die ganze Spritze läuft in unter 1 Stunde durch.');
+  if(p.proKg&&p.kg>120) warn.push('Gewicht über 120 kg – richtig eingegeben?');
+  const b=$('bsp').value===''?null:BEISPIELE[$('bsp').value];
+  if(b){const g=grenze(b,dosis({...p,rate:ml_h,dosisE:b.dosisE,zeit:b.zeit,proKg:true}));if(g)warn.unshift(g)}
+  const h=p.ml/ml_h, min=Math.round(h*60);
+  let info='Spritze reicht '+(h>=100?'über 99 h':Math.floor(min/60)+' h '+min%60+' min');
+  if(modus==='R'){
+    const stufe=Math.round(r*10)/10;
+    if(Math.abs(stufe-r)>0.1*r) warn.push('Nicht auf 0,1 ml/h runden: Die Dosis würde um mehr als 10 % abweichen.');
+    else if(Math.abs(stufe-r)>1e-9)
+      info+='<br>Bei 0,1-ml-Schritten: <b>'+fmt(stufe)+' ml/h</b> = '+fmt(dosis({...p,rate:stufe}),3)+' '+einheit;
+  }
+  $('info').innerHTML=info+warn.map(w=>'<div class="warn">⚠︎ '+w+'</div>').join('');
+  const konz=p.menge/p.ml;
+  $('weg').textContent='Kontrolle\n'
+    +'Konzentration: '+fmt(p.menge,8)+' '+p.mengeE+' / '+fmt(p.ml,8)+' ml = '+fmt(konz)+' '+p.mengeE+'/ml\n'
+    +(p.proKg?'Gewicht: '+fmt(p.kg,8)+' kg\n':'Ohne Gewichtsbezug\n')
+    +fmt(ml_h)+' ml/h  ⇔  '+fmt(d)+' '+einheit;
+}
+document.addEventListener('input',e=>{if(e.target.id==='mengeE')einheiten();rechne()});
+document.addEventListener('change',e=>{if(e.target.id==='mengeE')einheiten();rechne()});
+function ohneBeispiel(){$('bsp').value='';$('bspInfo').hidden=true}
+$('bsp').append(new Option('Medikament wählen (Vorschlag)',''),...BEISPIELE.map((b,i)=>new Option(b.n,i)));
+$('bsp').addEventListener('change',()=>{
+  const b=BEISPIELE[$('bsp').value];
+  if($('bsp').value===''||!b){leeren();return}
+  setze('R');
+  $('mengeE').value=b.mengeE; einheiten(); $('proKg').value='1';
+  for(const k of ['menge','ml','dosis','dosisE','zeit'])$(k).value=b[k];
+  $('bspInfo').textContent=b.info; $('bspInfo').hidden=false; rechne();
+});
+// Wird die Spritze von Hand geändert, gilt der Name nicht mehr
+for(const id of ['menge','ml','mengeE'])for(const ev of ['input','change'])$(id).addEventListener(ev,()=>{
+  const b=BEISPIELE[$('bsp').value];
+  if($('bsp').value!==''&&b&&b.menge!==''){ohneBeispiel();rechne()}
+});
+function setze(m){
+  modus=m; $('dosis').value=$('rate').value='';
+  $('mR').setAttribute('aria-pressed',m==='R'); $('mD').setAttribute('aria-pressed',m==='D');
+  $('bR').hidden=m!=='R'; $('bD').hidden=m!=='D'; rechne();
+}
+$('mR').onclick=()=>setze('R'); $('mD').onclick=()=>setze('D');
+function leeren(){
+  ohneBeispiel();
+  for(const id of ['menge','ml','kg','dosis','rate'])$(id).value='';
+  $('mengeE').value='mg'; $('dosisE').value=''; einheiten(); $('zeit').value=''; $('proKg').value='1'; rechne();
+}
+$('neu').onclick=leeren;
+addEventListener('pageshow',leeren);
+einheiten(); rechne();
+$('nojs').hidden=true;
+</script>
+<script>
+if('serviceWorker' in navigator){
+  navigator.serviceWorker.register('sw.js').catch(()=>{});
+  navigator.serviceWorker.ready.then(()=>{document.getElementById('off').textContent='✓ Auf diesem Gerät offline verfügbar'});
+}
+</script>
+</body></html>
